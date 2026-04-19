@@ -1,15 +1,10 @@
 import express from 'express';
-import rateLimit from 'express-rate-limit';
 
 import RequireAuthentication from './middleware/RequireAuthentication';
 import TemplatesController from '../controllers/TemplatesController';
 import TemplatesRepository from '../data_layer/TemplatesRepository';
-import PublicTemplatesRepository from '../data_layer/PublicTemplatesRepository';
-import PublicTemplatesController from '../controllers/PublicTemplatesController';
 import { getDatabase } from '../data_layer';
 import { TemplateService } from '../services/TemplatesService/TemplateService';
-import { AITemplateController } from '../controllers/AITemplateController';
-import { AITemplateService } from '../services/AITemplateService';
 import { getDefaultTemplates } from '../services/DefaultTemplatesService';
 
 const TemplatesRouter = () => {
@@ -18,9 +13,6 @@ const TemplatesRouter = () => {
   const database = getDatabase();
   const controller = new TemplatesController(
     new TemplateService(new TemplatesRepository(database))
-  );
-  const publicController = new PublicTemplatesController(
-    new PublicTemplatesRepository(database)
   );
 
   /**
@@ -179,53 +171,47 @@ const TemplatesRouter = () => {
 
   /**
    * @swagger
-   * /api/templates/public:
+   * /api/templates/defaults:
    *   get:
-   *     summary: List public templates
-   *     description: Returns all community-shared Anki note type templates
+   *     summary: List built-in starter templates
+   *     description: Returns the hard-coded default Anki note-type templates used to seed the Edit Templates UI.
    *     tags: [Templates]
    *     responses:
    *       200:
-   *         description: List of public templates
-   *         content:
-   *           application/json:
-   *             schema:
-   *               type: array
-   *               items:
-   *                 type: object
-   *                 properties:
-   *                   id:
-   *                     type: string
-   *                   ownerName:
-   *                     type: string
-   *                   name:
-   *                     type: string
-   *                   description:
-   *                     type: string
-   *                   noteType:
-   *                     type: object
-   *                   tags:
-   *                     type: array
-   *                     items:
-   *                       type: string
-   *       500:
-   *         description: Server error
-   *         content:
-   *           application/json:
-   *             schema:
-   *               $ref: '#/components/schemas/Error'
+   *         description: Array of default templates
    */
-  router.get('/api/templates/public', (req, res) => {
-    console.log('[TemplatesRouter] GET /api/templates/public hit');
-    return publicController.list(req, res);
+  router.get('/api/templates/defaults', (_req, res) => {
+    res.json(getDefaultTemplates());
   });
 
   /**
    * @swagger
-   * /api/templates/publish:
-   *   post:
-   *     summary: Publish a template
-   *     description: Share a template publicly to the community marketplace
+   * /api/templates/user:
+   *   get:
+   *     summary: Get the authenticated user's saved template data
+   *     description: Returns { templates, hiddenIds } for the current user, or empty defaults if none saved.
+   *     tags: [Templates]
+   *     security:
+   *       - bearerAuth: []
+   *       - cookieAuth: []
+   *     responses:
+   *       200:
+   *         description: User's template payload
+   *       401:
+   *         description: Authentication required
+   *       500:
+   *         description: Failed to load templates
+   */
+  router.get('/api/templates/user', RequireAuthentication, (req, res) =>
+    controller.getUserData(req, res)
+  );
+
+  /**
+   * @swagger
+   * /api/templates/user:
+   *   put:
+   *     summary: Save the authenticated user's template data
+   *     description: Persists { templates, hiddenIds } for the current user.
    *     tags: [Templates]
    *     security:
    *       - bearerAuth: []
@@ -236,79 +222,23 @@ const TemplatesRouter = () => {
    *         application/json:
    *           schema:
    *             type: object
-   *             required:
-   *               - name
-   *               - noteType
    *             properties:
-   *               name:
-   *                 type: string
-   *                 description: Template name
-   *               description:
-   *                 type: string
-   *                 description: Template description
-   *               noteType:
-   *                 type: object
-   *                 description: Anki note type definition
-   *               baseType:
-   *                 type: string
-   *                 description: The standard Anki note type this template extends
-   *                 enum: [basic, basic-reversed, basic-optional-reversed, basic-type-answer, cloze, image-occlusion]
-   *               previewData:
-   *                 type: object
-   *                 description: Field values for the example card
-   *               tags:
+   *               templates:
+   *                 type: array
+   *               hiddenIds:
    *                 type: array
    *                 items:
    *                   type: string
-   *                 description: Searchable tags
    *     responses:
-   *       201:
-   *         description: Template published successfully
-   *         content:
-   *           application/json:
-   *             schema:
-   *               $ref: '#/components/schemas/Success'
+   *       200:
+   *         description: Saved
    *       400:
-   *         description: Missing required fields
-   *         content:
-   *           application/json:
-   *             schema:
-   *               $ref: '#/components/schemas/Error'
+   *         description: Failed to save templates
    *       401:
    *         description: Authentication required
-   *         content:
-   *           application/json:
-   *             schema:
-   *               $ref: '#/components/schemas/Error'
    */
-  router.post('/api/templates/publish', RequireAuthentication, (req, res) =>
-    publicController.publish(req, res)
-  );
-
-  router.get('/api/templates/defaults', (_req, res) => {
-    res.json(getDefaultTemplates());
-  });
-
-  router.get('/api/templates/user', RequireAuthentication, (req, res) =>
-    controller.getUserData(req, res)
-  );
-
   router.put('/api/templates/user', RequireAuthentication, (req, res) =>
     controller.saveUserData(req, res)
-  );
-
-  const generateLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000,
-    max: 10,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: { error: 'Too many requests. Please try again later.' },
-  });
-
-  const aiController = new AITemplateController(new AITemplateService());
-
-  router.post('/api/templates/generate', generateLimiter, (req, res) =>
-    aiController.generate(req, res)
   );
 
   return router;
