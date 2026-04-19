@@ -1,8 +1,13 @@
-import path from 'path';
+import crypto from 'node:crypto';
+import path from 'node:path';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const initSqlJs = require('sql.js') as typeof import('sql.js');
 import { zipSync } from 'fflate';
+
+function randomGuid(): string {
+  return crypto.randomBytes(8).toString('base64url').slice(0, 10);
+}
 
 interface AnkiCardType {
   name: string;
@@ -187,7 +192,7 @@ export async function exportNoteTypeToApkg(noteType: AnkiNoteType, previewData: 
 
     const sfld = previewData[noteType.flds[0]?.name] ?? '';
     const noteId = now * 1000;
-    const guid = Math.random().toString(36).slice(2, 12);
+    const guid = randomGuid();
     const csum = sfld.split('').reduce((acc, c) => ((acc << 5) - acc + c.charCodeAt(0)) | 0, 0) >>> 0;
 
     db.run('INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [

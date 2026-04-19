@@ -6234,7 +6234,7 @@ snapshots:
   '@types/sql.js@1.4.11':
     dependencies:
       '@types/emscripten': 1.41.5
-      '@types/node': 25.5.2
+      '@types/node': 25.6.0
 
   '@types/stack-utils@2.0.3': {}
 

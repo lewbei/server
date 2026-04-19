@@ -42,14 +42,52 @@ interface DefaultTemplate {
   tags: string[];
 }
 
-function getBasicNoteType(): AnkiNoteType {
+function field(
+  name: string,
+  ord: number,
+  font = 'Inter',
+  size = 20
+): AnkiField {
+  return { name, ord, sticky: false, rtl: false, font, size };
+}
+
+interface NoteTypeInput {
+  id: number;
+  name: string;
+  type?: number;
+  tmpls: AnkiCardType[];
+  flds: AnkiField[];
+  css: string;
+  tags?: string[];
+}
+
+function noteType({
+  id,
+  name,
+  type = 0,
+  tmpls,
+  flds,
+  css,
+  tags = [],
+}: NoteTypeInput): AnkiNoteType {
   return {
-    id: 1000000000000,
-    name: 'Basic',
-    type: 0,
+    id,
+    name,
+    type,
     mod: 0,
     usn: -1,
     sortf: 0,
+    tmpls,
+    flds,
+    css,
+    tags,
+  };
+}
+
+function getBasicNoteType(): AnkiNoteType {
+  return noteType({
+    id: 1000000000000,
+    name: 'Basic',
     tmpls: [
       {
         name: 'Card 1',
@@ -59,8 +97,8 @@ function getBasicNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Front', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Back', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 20 },
+      field('Front', 0),
+      field('Back', 1),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -116,18 +154,14 @@ hr {
   margin: 20px 0;
   border-radius: 1px;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getClozeNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000001,
     name: 'Cloze',
     type: 1,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Cloze',
@@ -137,8 +171,8 @@ function getClozeNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Text', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Extra', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 16 },
+      field('Text', 0),
+      field('Extra', 1, 'Inter', 16),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -180,18 +214,13 @@ function getClozeNoteType(): AnkiNoteType {
   color: rgba(255, 255, 255, 0.75);
   border-left: 4px solid #63b3ed;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getVocabNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000010,
     name: 'Vocabulary',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -215,11 +244,11 @@ function getVocabNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Word', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Reading', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'Meaning', ord: 2, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Example', ord: 3, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'ExampleTranslation', ord: 4, sticky: false, rtl: false, font: 'Inter', size: 16 },
+      field('Word', 0),
+      field('Reading', 1, 'Inter', 16),
+      field('Meaning', 2),
+      field('Example', 3, 'Inter', 16),
+      field('ExampleTranslation', 4, 'Inter', 16),
     ],
     css: `.card {
   font-family: 'Noto Sans', 'Hiragino Sans', 'Yu Gothic', 'Inter', sans-serif;
@@ -289,18 +318,13 @@ function getVocabNoteType(): AnkiNoteType {
   color: #78716c;
   font-style: italic;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getMedicalNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000011,
     name: 'Medical Term',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -322,10 +346,10 @@ function getMedicalNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Term', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Definition', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'Mnemonic', ord: 2, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'Image', ord: 3, sticky: false, rtl: false, font: 'Inter', size: 16 },
+      field('Term', 0),
+      field('Definition', 1, 'Inter', 16),
+      field('Mnemonic', 2, 'Inter', 16),
+      field('Image', 3, 'Inter', 16),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, sans-serif;
@@ -395,18 +419,13 @@ function getMedicalNoteType(): AnkiNoteType {
   color: #c2410c;
   margin-bottom: 4px;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getProgrammingNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000012,
     name: 'Code Card',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -424,9 +443,9 @@ function getProgrammingNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Question', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Answer', ord: 1, sticky: false, rtl: false, font: 'Fira Code', size: 14 },
-      { name: 'Notes', ord: 2, sticky: false, rtl: false, font: 'Inter', size: 14 },
+      field('Question', 0),
+      field('Answer', 1, 'Fira Code', 14),
+      field('Notes', 2, 'Inter', 14),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, sans-serif;
@@ -486,18 +505,13 @@ function getProgrammingNoteType(): AnkiNoteType {
   color: #cbd5e1;
   line-height: 1.6;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getMinimalNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000013,
     name: 'Minimal',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -512,8 +526,8 @@ function getMinimalNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Front', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Back', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 20 },
+      field('Front', 0),
+      field('Back', 1),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -555,18 +569,13 @@ function getMinimalNoteType(): AnkiNoteType {
   padding-top: 24px;
   border-top: 1px solid #f3f4f6;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getQuoteNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000014,
     name: 'Quote',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -586,9 +595,9 @@ function getQuoteNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Quote', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Author', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'Context', ord: 2, sticky: false, rtl: false, font: 'Inter', size: 14 },
+      field('Quote', 0),
+      field('Author', 1, 'Inter', 16),
+      field('Context', 2, 'Inter', 14),
     ],
     css: `.card {
   font-family: 'Georgia', 'Palatino', serif;
@@ -644,18 +653,13 @@ function getQuoteNoteType(): AnkiNoteType {
   font-style: normal;
   font-family: 'Inter', sans-serif;
 }`,
-    tags: [],
-  };
+  });
 }
 
 function getMathNoteType(): AnkiNoteType {
-  return {
+  return noteType({
     id: 1000000000015,
     name: 'Math & Science',
-    type: 0,
-    mod: 0,
-    usn: -1,
-    sortf: 0,
     tmpls: [
       {
         name: 'Card 1',
@@ -684,10 +688,10 @@ function getMathNoteType(): AnkiNoteType {
       },
     ],
     flds: [
-      { name: 'Problem', ord: 0, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Solution', ord: 1, sticky: false, rtl: false, font: 'Inter', size: 20 },
-      { name: 'Steps', ord: 2, sticky: false, rtl: false, font: 'Inter', size: 16 },
-      { name: 'Context', ord: 3, sticky: false, rtl: false, font: 'Inter', size: 14 },
+      field('Problem', 0),
+      field('Solution', 1),
+      field('Steps', 2, 'Inter', 16),
+      field('Context', 3, 'Inter', 14),
     ],
     css: `.card {
   font-family: 'Inter', -apple-system, sans-serif;
@@ -780,8 +784,7 @@ function getMathNoteType(): AnkiNoteType {
 mjx-container {
   color: inherit !important;
 }`,
-    tags: [],
-  };
+  });
 }
 
 export function getDefaultTemplates(): DefaultTemplate[] {
