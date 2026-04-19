@@ -9,7 +9,7 @@ import {
 import { getDatabase } from '../data_layer';
 import { StripeController } from '../controllers/StripeController/StripeController';
 import UsersRepository from '../data_layer/UsersRepository';
-import { useDefaultEmailService } from '../services/EmailService/EmailService';
+import { getDefaultEmailService } from '../services/EmailService/EmailService';
 
 const WebhooksRouter = () => {
   const router = express.Router();
@@ -97,7 +97,7 @@ const WebhooksRouter = () => {
             const cancelDate = new Date(
               customerSubscriptionUpdated.current_period_end * 1000
             );
-            const emailService = useDefaultEmailService();
+            const emailService = getDefaultEmailService();
             if ('email' in customer) {
               // Log the scheduled cancellation for debugging purposes
               console.info(
@@ -133,7 +133,7 @@ const WebhooksRouter = () => {
             );
 
             if ('email' in customerDeleted) {
-              const emailService = useDefaultEmailService();
+              const emailService = getDefaultEmailService();
               await emailService.sendSubscriptionCancelledEmail(
                 customerDeleted.email!,
                 customerDeleted.name || 'there',
@@ -148,14 +148,40 @@ const WebhooksRouter = () => {
 
           const LIFE_TIME_PRICE = 9600;
           if (amount >= LIFE_TIME_PRICE) {
-            const lifeTimeCustomer = await stripe.customers.retrieve(
-              // @ts-ignore
-              getCustomerId(session.customer)
-            );
+            try {
+              const lifeTimeCustomer = await stripe.customers.retrieve(
+                // @ts-ignore
+                getCustomerId(session.customer)
+              );
+              const lifeTimeEmail =
+                'email' in lifeTimeCustomer ? lifeTimeCustomer.email : null;
 
-            const users = new UsersRepository(getDatabase());
-            // @ts-ignore
-            await users.updatePatreonByEmail(lifeTimeCustomer.email, true);
+              if (!lifeTimeEmail) {
+                console.error(
+                  `[webhook] checkout.session.completed: lifetime customer ${lifeTimeCustomer.id} has no email; quota not unlocked`
+                );
+              } else {
+                const users = new UsersRepository(getDatabase());
+                const rowsAffected = await users.updatePatreonByEmail(
+                  lifeTimeEmail,
+                  true
+                );
+                if (rowsAffected === 0) {
+                  console.error(
+                    `[webhook] checkout.session.completed: no user row matched email=${lifeTimeEmail} for lifetime purchase; quota NOT unlocked. Check for email casing or whitespace mismatch.`
+                  );
+                } else {
+                  console.info(
+                    `[webhook] checkout.session.completed: unlocked lifetime access for email=${lifeTimeEmail} (${rowsAffected} row(s) updated)`
+                  );
+                }
+              }
+            } catch (error) {
+              console.error(
+                '[webhook] checkout.session.completed: failed to unlock lifetime access',
+                error
+              );
+            }
           }
           console.log('checkout.session.completed');
           break;

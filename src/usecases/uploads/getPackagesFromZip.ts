@@ -1,4 +1,3 @@
-import { Body } from 'aws-sdk/clients/s3';
 import CardOption from '../../lib/parser/Settings/CardOption';
 import { ZipHandler } from '../../lib/zip/zip';
 import { PrepareDeck } from '../../infrastracture/adapters/fileConversion/PrepareDeck';
@@ -9,12 +8,15 @@ import Workspace from '../../lib/parser/WorkSpace';
 import { getMaxUploadCount } from '../../lib/misc/getMaxUploadCount';
 
 import { isZipContentFileSupported } from './isZipContentFileSupported';
+import { getRelevantFiles } from './getRelevantFiles';
+import { enableMarkdownForMarkdownUploads } from './enableMarkdownForMarkdownUploads';
 
 export const getPackagesFromZip = async (
-  fileContents: Body | undefined,
+  fileContents: Buffer | Uint8Array | string | undefined,
   paying: boolean,
   settings: CardOption,
-  workspace: Workspace
+  workspace: Workspace,
+  onProgress?: (step: string) => void
 ): Promise<PackageResult> => {
   const zipHandler = new ZipHandler(getMaxUploadCount(paying));
   const packages = [];
@@ -27,19 +29,21 @@ export const getPackagesFromZip = async (
 
   const fileNames = zipHandler.getFileNames();
   const supportedFileNames = fileNames.filter(isZipContentFileSupported);
+  const effectiveSettings = enableMarkdownForMarkdownUploads(fileNames, settings);
 
-  if (settings.claudeAIFlashcards && paying && fileNames.length > 0) {
+  if (effectiveSettings.claudeAIFlashcards && paying && fileNames.length > 0) {
     const rootName = fileNames[0];
     const deck = await PrepareDeck({
       name: rootName,
       files: zipHandler.files,
-      settings,
+      settings: effectiveSettings,
       noLimits: paying,
       workspace,
+      onProgress,
     });
 
     if (deck) {
-      packages.push(new Package(deck.name));
+      packages.push(new Package(deck.name, deck.cardCount ?? 0));
     }
 
     return { packages };
@@ -47,20 +51,17 @@ export const getPackagesFromZip = async (
 
   let cardCount = 0;
   for (const fileName of supportedFileNames) {
-    const baseName = fileName.replace(/\.[^.]+$/, '');
-    const relevantFiles = zipHandler.files.filter(
-      (f) => f.name === fileName || f.name.startsWith(baseName + '/')
-    );
+    const relevantFiles = getRelevantFiles(fileName, zipHandler.files);
     const deck = await PrepareDeck({
       name: fileName,
       files: relevantFiles,
-      settings,
+      settings: effectiveSettings,
       noLimits: paying,
       workspace,
     });
 
     if (deck) {
-      packages.push(new Package(deck.name));
+      packages.push(new Package(deck.name, deck.cardCount ?? 0));
       cardCount += deck.deck.reduce((acc, d) => acc + d.cards.length, 0);
 
       checkFlashcardsLimits({

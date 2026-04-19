@@ -1,6 +1,11 @@
+import path from 'path';
+import fs from 'fs';
+
 import { setupTests } from '../../test/configure-jest';
 import { getDeck } from '../../test/test-utils';
 import CardOption from './Settings/CardOption';
+import { DeckParser } from './DeckParser';
+import Workspace from './WorkSpace';
 
 beforeEach(() => setupTests());
 
@@ -135,12 +140,27 @@ test('Markdown nested bullet points', async () => {
   expect(deck.cards.length).toBe(4);
 });
 
+test('Markdown nested bullets auto-detected without explicit setting', () => {
+  const fixturePath = path.join(__dirname, '../../test/fixtures/notion-nested-bullets.md');
+  const contents = fs.readFileSync(fixturePath).toString();
+  const info = [{ name: 'notion-nested-bullets.md', contents }];
+  const parser = new DeckParser({
+    name: 'notion-nested-bullets.md',
+    settings: new CardOption({ reversed: 'false', 'basic-reversed': 'false' }),
+    files: info,
+    noLimits: true,
+    workspace: new Workspace(true, 'fs'),
+  });
+  expect(parser.payload.length).toBe(1);
+  expect(parser.payload[0].cards.length).toBe(2);
+});
+
 test('Notion new export: display:contents and fragmented ul.toggle', async () => {
   const deck = await getDeck(
     'notion-new-export-nested.html',
-    new CardOption({ maxOne: 'true', cherry: 'false' })
+    new CardOption({ 'max-one-toggle-per-card': 'true', cherry: 'false' })
   );
-  
+
   expect(deck.cards.length).toBe(1);
   expect(deck.cards[0].name).toContain('Parent');
   expect(deck.cards[0].back).toContain('Child');
@@ -151,9 +171,9 @@ test('Notion new export: display:contents and fragmented ul.toggle', async () =>
 test('Notion new export: display:contents for toggles', async () => {
   const deck = await getDeck(
     'Toggles test 2cd7ab29a11e80bea100ed002a880884.html',
-    new CardOption({ maxOne: 'true', cherry: 'false', useInput: 'false' })
+    new CardOption({ 'max-one-toggle-per-card': 'true', cherry: 'false', 'enable-input': 'false' })
   );
-  
+
   // Should extract 2 cards from this structure
   expect(deck.cards.length).toBe(2);
   
@@ -174,12 +194,47 @@ test('Notion new export: display:contents for toggles', async () => {
   expect(deck.cards[1].back).toContain('summary');
 });
 
+test('Notion figure image: img src uses filename not full subfolder path', async () => {
+  const deck = await getDeck(
+    'notion-figure-image.html',
+    new CardOption({ cherry: 'false' })
+  );
+  expect(deck.cards.length).toBe(1);
+  expect(deck.cards[0].back).toContain('src="screenshot.png"');
+  expect(deck.cards[0].back).not.toContain('src="Test%20Deck/');
+  expect(deck.cards[0].back).not.toContain('src="Test Deck/');
+});
+
+test('Notion figure image: embeds image when file found via backslash path (Windows ZIP)', async () => {
+  const htmlPath = path.join(__dirname, '../../test/fixtures/notion-figure-image.html');
+  const htmlContents = fs.readFileSync(htmlPath).toString();
+  const fakeImageData = Buffer.from('fake-image-data');
+
+  const parser = new DeckParser({
+    name: 'notion-figure-image.html',
+    settings: new CardOption({ cherry: 'false' }),
+    files: [
+      { name: 'notion-figure-image.html', contents: htmlContents },
+      { name: 'Test Deck\\screenshot.png', contents: fakeImageData },
+    ],
+    noLimits: true,
+    workspace: new Workspace(true, 'fs'),
+  });
+  await parser.build(new Workspace(true, 'fs'));
+  const deck = parser.payload[0];
+
+  expect(deck.cards.length).toBe(1);
+  expect(deck.cards[0].media.length).toBe(1);
+  expect(deck.cards[0].back).not.toContain('src="Test%20Deck/');
+  expect(deck.cards[0].back).not.toContain('src="Test Deck/');
+});
+
 test('Notion new export: deeply nested toggles (3 levels)', async () => {
   const deck = await getDeck(
     'Notion Page grandchildren 2ce7ab29a11e809998e3d22ed65fc5f2.html',
-    new CardOption({ maxOne: 'true', cherry: 'false', useInput: 'false' })
+    new CardOption({ 'max-one-toggle-per-card': 'true', cherry: 'false', 'enable-input': 'false' })
   );
-  
+
   expect(deck.cards.length).toBe(1);
   
   expect(deck.cards[0].name).toContain('Parent');

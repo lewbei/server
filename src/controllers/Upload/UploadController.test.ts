@@ -6,6 +6,7 @@ import NotionTokens from '../../data_layer/public/NotionTokens';
 import Uploads from '../../data_layer/public/Uploads';
 import NotionService from '../../services/NotionService';
 import UploadService from '../../services/UploadService';
+import JobRepository from '../../data_layer/JobRepository';
 import UploadController from './UploadController';
 
 describe('Upload file', () => {
@@ -48,19 +49,28 @@ describe('Upload file', () => {
         return Promise.resolve(true);
       },
     };
-    const uploadService = new UploadService(repository);
+    const uploadService = new UploadService(repository, {} as JobRepository);
     const notionService = new NotionService(notionRepository);
     const uploadController = new UploadController(uploadService, notionService);
 
     // Act
-    const setHTTPStatusCode = (code: number) => expect(code).toBe(400);
+    const jsonSpy = jest.fn();
+    let capturedStatus = 0;
 
     // Assert
     uploadController.file(
       {} as express.Request,
       {
-        status: (code) => setHTTPStatusCode(code),
-      } as express.Response
+        status: (code: number) => {
+          capturedStatus = code;
+          return { json: jsonSpy } as unknown as express.Response;
+        },
+      } as unknown as express.Response
+    );
+
+    expect(capturedStatus).toBe(400);
+    expect(jsonSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.any(String) })
     );
   });
 });

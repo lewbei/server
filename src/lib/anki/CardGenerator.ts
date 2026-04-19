@@ -1,15 +1,60 @@
-import { spawn } from 'child_process';
-import { homedir } from 'os';
-import path from 'path';
+import { existsSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import path from 'node:path';
 
-import { CREATE_DECK_SCRIPT_PATH, resolvePath } from '../constants';
+import { CREATE_DECK_DIR, CREATE_DECK_SCRIPT_PATH, resolvePath } from '../constants';
+import { buildPythonExitError } from './buildPythonExitError';
 
-function PYTHON() {
-  const os = process.platform;
-  if (os === 'win32') {
-    return `${homedir}\\AppData\\Local\\Programs\\Python\\Python38\\python.exe`;
+function tryCommand(command: string): boolean {
+  try {
+    execFileSync(command, ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
   }
-  return '/usr/bin/python3';
+}
+
+function findExisting(paths: string[]): string | undefined {
+  return paths.find((p) => existsSync(p));
+}
+
+function findExecutable(commands: string[]): string | undefined {
+  return commands.find((c) => tryCommand(c));
+}
+
+function windowsPython(): string | undefined {
+  const localPython = path.join(homedir(), 'AppData', 'Local', 'Programs', 'Python', 'Python38', 'python.exe');
+  return findExisting([localPython]) ?? findExecutable(['py', 'python', 'python3']);
+}
+
+function macPython(): string | undefined {
+  return findExisting([
+    '/opt/homebrew/bin/python3',
+    '/usr/local/bin/python3',
+    '/usr/bin/python3',
+  ]);
+}
+
+function PYTHON(): string {
+  const envOverride = process.env.PYTHON || process.env.ANKI_PYTHON;
+  if (envOverride) {
+    return envOverride;
+  }
+
+  const venvPython = path.join(CREATE_DECK_DIR, 'venv', 'bin', 'python3');
+  if (existsSync(venvPython)) {
+    return venvPython;
+  }
+
+  const platformPythonLookups: Record<string, () => string | undefined> = {
+    win32: windowsPython,
+    darwin: macPython,
+  };
+
+  const platformPython = platformPythonLookups[process.platform]?.();
+
+  return platformPython ?? findExisting(['/usr/bin/python3']) ?? 'python3';
 }
 
 class CardGenerator {
@@ -28,7 +73,7 @@ class CardGenerator {
       deckInfo,
       templateDirectory,
     ];
-    console.log('execFile', PYTHON(), createDeckScriptPathARGS);
+    console.log('execFile', path.basename(PYTHON()), createDeckScriptPathARGS.length, 'args');
     return new Promise((resolve, reject) => {
       const process = spawn(PYTHON(), createDeckScriptPathARGS, {
         cwd: this.currentDirectory,
@@ -52,9 +97,12 @@ class CardGenerator {
 
       process.on('close', (code) => {
         if (code !== 0) {
-          const errorOutput = stderrData.join('').trim();
           return reject(
-            new Error(`Python script exited with code ${code}: ${errorOutput}`)
+            buildPythonExitError({
+              code,
+              stdout: stdoutData.join(''),
+              stderr: stderrData.join(''),
+            })
           );
         }
         const lastLine = stdoutData.join('').trim().split('\n').pop();

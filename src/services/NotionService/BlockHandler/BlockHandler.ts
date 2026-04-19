@@ -7,7 +7,6 @@ import {
   ImageBlockObjectResponse,
   ListBlockChildrenResponse,
   PageObjectResponse,
-  ToggleBlockObjectResponse,
 } from '@notionhq/client/build/src/api-endpoints';
 import axios from 'axios';
 
@@ -21,11 +20,15 @@ import ParserRules from '../../../lib/parser/ParserRules';
 import CardOption from '../../../lib/parser/Settings';
 import TagRegistry from '../../../lib/parser/TagRegistry';
 import CustomExporter from '../../../lib/parser/exporters/CustomExporter';
+import { withFontSize } from '../../../lib/parser/withFontSize';
 import get16DigitRandomId from '../../../shared/helpers/get16DigitRandomId';
 import { NOTION_STYLE } from '../../../templates/helper';
 import NotionAPIWrapper from '../NotionAPIWrapper';
 import BlockColumn from '../blocks/lists/BlockColumn';
 import { blockToStaticMarkup } from '../helpers/blockToStaticMarkup';
+import { getToggleSummaryRichText } from '../helpers/getToggleSummaryRichText';
+import { isToggleHeading } from '../helpers/isToggleHeading';
+import { downloadMediaOrSkip } from '../helpers/downloadMediaOrSkip';
 import { getAudioUrl } from '../helpers/getAudioUrl';
 import getClozeDeletionCard from '../helpers/getClozeDeletionCard';
 import getColumn from '../helpers/getColumn';
@@ -81,10 +84,10 @@ class BlockHandler {
 
     const suffix = SuffixFrom(S3FileName(url));
     const newName = getUniqueFileName(url) + (suffix ?? '');
-    const imageRequest = await axios.get(url, {
-      responseType: 'arraybuffer',
-    });
-    const contents = imageRequest.data;
+    const contents = await downloadMediaOrSkip(url);
+    if (contents == null) {
+      return '';
+    }
     this.exporter.addMedia(newName, contents);
     return `<img src="${newName}" />`;
   }
@@ -164,18 +167,19 @@ class BlockHandler {
       let name: string;
       let back: null | string = '';
       
-      // Handle toggle blocks specially for flashcard extraction
-      if (isFullBlock(block) && (block as BlockObjectResponse).type === 'toggle') {
-        // For toggle blocks, extract only the summary (question) for the front
-        const toggleBlock = block as ToggleBlockObjectResponse;
-        const richText = toggleBlock.toggle.rich_text;
-        
-        // Render the toggle's rich_text (summary) as HTML for the front
+      // Handle toggle blocks (including toggle-headings) specially for
+      // flashcard extraction: front = the summary rich_text, back = children
+      const fullBlock = isFullBlock(block) ? block : null;
+      const toggleSummary = fullBlock
+        ? getToggleSummaryRichText(fullBlock)
+        : null;
+      if (fullBlock && toggleSummary) {
         // Always preserve newlines in toggle summaries by converting \n to <br />
-  name = renderTextChildren(richText, this.settings).replaceAll('\n', '<br />');
-        
-        // Get the children content for the back (answer)
-        back = await this.getBackSide(block as BlockObjectResponse);
+        name = renderTextChildren(toggleSummary, this.settings).replaceAll(
+          '\n',
+          '<br />'
+        );
+        back = await this.getBackSide(fullBlock);
       } else {
         // For non-toggle blocks, use the existing logic
         name = await blockToStaticMarkup(
@@ -313,7 +317,7 @@ class BlockHandler {
       createdAt: (page as PageObjectResponse).created_time,
       lastEditedAt: (page as PageObjectResponse).last_edited_time,
       id: topLevelId,
-      all: rules.UNLIMITED,
+      all: this.useAll,
       type: 'page',
     });
     const blocks = response.results;
@@ -324,13 +328,17 @@ class BlockHandler {
       this.firstPageTitle = title;
     }
 
+    const currentDeckName = toText(getDeckName(parentName, title));
+
     // Depth-first traversal: process current page, then children
     if (rules.permitsDeckAsPage() && page) {
+      const toggleHeadingsEnabled = flashCardTypes.includes('toggle');
       const cBlocks = blocks.filter((b: GetBlockResponse) => {
         if (!isFullBlock(b)) {
           return false;
         }
-        return flashCardTypes.includes(b.type);
+        if (flashCardTypes.includes(b.type)) return true;
+        return toggleHeadingsEnabled && isToggleHeading(b);
       });
       this.settings.parentBlockId = page.id;
 
@@ -346,7 +354,6 @@ class BlockHandler {
         tags,
         notionBaseLink
       );
-      // Deduplicate by globalSeenIds
       cards = cards.filter(card => {
         if (typeof card.notionId === 'string' && globalSeenIds.has(card.notionId)) {
           return false;
@@ -355,10 +362,10 @@ class BlockHandler {
         return true;
       });
       const deck = new Deck(
-        toText(getDeckName(parentName, title)),
+        currentDeckName,
         Deck.CleanCards(cards),
         undefined,
-        NOTION_STYLE,
+        withFontSize(NOTION_STYLE, this.settings.fontSize),
         get16DigitRandomId(),
         this.settings
       );
@@ -375,19 +382,18 @@ class BlockHandler {
             topLevelId: block.id,
             rules,
             decks,
-            parentName: parentName,
+            parentName: currentDeckName,
           }, globalSeenIds);
         }
       }
     }
 
-    if (this.settings.isAll) {
+    if (this.useAll) {
       const subDecks = blocks.filter((b) => {
         if ('type' in b) {
           return rules.SUB_DECKS.includes(b.type);
         }
       });
-
       for (const sd of subDecks) {
         if (isFullBlock(sd)) {
           if (
@@ -403,12 +409,15 @@ class BlockHandler {
             createdAt: sd.created_time,
             lastEditedAt: sd.last_edited_time,
             id: sd.id,
-            all: rules.UNLIMITED,
+            all: this.useAll,
             type: sd.type,
           });
-          let cBlocks = res.results.filter((b: GetBlockResponse) =>
-            flashCardTypes.includes((b as BlockObjectResponse).type)
-          );
+          const toggleHeadingsEnabled = flashCardTypes.includes('toggle');
+          let cBlocks = res.results.filter((b: GetBlockResponse) => {
+            if (!isFullBlock(b)) return false;
+            if (flashCardTypes.includes(b.type)) return true;
+            return toggleHeadingsEnabled && isToggleHeading(b);
+          });
 
           this.settings.parentBlockId = sd.id;
           let cards = await this.getFlashcards(
@@ -435,7 +444,7 @@ class BlockHandler {
               ),
               cards,
               undefined,
-              NOTION_STYLE,
+              withFontSize(NOTION_STYLE, this.settings.fontSize),
               get16DigitRandomId(),
               this.settings
             )
@@ -449,7 +458,7 @@ class BlockHandler {
             topLevelId: sd.id,
             rules,
             decks,
-            parentName: parentName,
+            parentName: currentDeckName,
           }, globalSeenIds);
         }
       }

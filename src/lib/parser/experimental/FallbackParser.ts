@@ -1,4 +1,5 @@
 import * as cheerio from 'cheerio';
+import type { AnyNode } from 'domhandler';
 
 import { File } from '../../zip/zip';
 import {
@@ -28,7 +29,7 @@ class FallbackParser {
     }
     const $ = cheerio.load(html);
 
-    function processListItems(items: cheerio.Cheerio) {
+    function processListItems(items: cheerio.Cheerio<AnyNode>) {
       let result = '';
       items.each((_, element) => {
         const itemText = $(element).text().trim();
@@ -121,6 +122,66 @@ class FallbackParser {
     });
   }
 
+  isTabSeparated(contents: string): boolean {
+    const lines = contents.split('\n').filter((line) => line.trim().length > 0);
+    if (lines.length === 0) return false;
+    const tabLines = lines.filter((line) => line.includes('\t'));
+    return tabLines.length > lines.length / 2;
+  }
+
+  parseTabSeparated(contents: string): Note[] {
+    return contents
+      .split('\n')
+      .filter((line) => line.includes('\t'))
+      .map((line, index) => {
+        const [front, ...rest] = line.split('\t');
+        const back = rest.join('\t');
+        const note = new Note(front.trim(), '');
+        note.back = back.trim();
+        note.number = index;
+        return note;
+      })
+      .filter((note) => note.name.length > 0 && note.back.length > 0);
+  }
+
+  private parseHTMLFile(contents: string, fileName: string): { cards: Note[]; deckName: string } {
+    const plainText = this.htmlToTextWithNewlines(contents).join('\n');
+    const plainTextParser = new PlainTextParser();
+    const found = plainTextParser.parse(plainText);
+    return {
+      cards: this.mapCardsToNotes(found),
+      deckName: this.getTitleFromHTML(contents) ?? fileName,
+    };
+  }
+
+  private parseTextFile(contents: string, fileName: string): { cards: Note[]; deckName: string } | null {
+    if (this.isTabSeparated(contents)) {
+      return {
+        cards: this.parseTabSeparated(contents),
+        deckName: fileName.replace(/\.[^/.]+$/, ''),
+      };
+    }
+    const items = this.getMarkdownBulletLists(contents);
+    if (!items) {
+      return null;
+    }
+    const plainTextParser = new PlainTextParser();
+    const found = plainTextParser.parse(items.join('\n'));
+    return {
+      cards: this.mapCardsToNotes(found),
+      deckName: this.getTitleMarkdown(contents),
+    };
+  }
+
+  private parseCSVFile(contents: Uint8Array, fileName: string): { cards: Note[]; deckName: string; clean: boolean } {
+    const csv = new TextDecoder().decode(contents);
+    return {
+      cards: getCardsFromCSV(csv) as Note[],
+      deckName: fileName ?? 'Default',
+      clean: false,
+    };
+  }
+
   run(settings: CardOption) {
     const decks = [];
     let clean = true;
@@ -131,42 +192,34 @@ class FallbackParser {
         continue;
       }
 
-      let cards: Note[] = [];
-      let deckName = 'Untitled';
+      let result: { cards: Note[]; deckName: string; clean?: boolean } | null = null;
+
       if (isHTMLFile(file.name)) {
-        const plainText = this.htmlToTextWithNewlines(contents).join('\n');
-        const plainTextParser = new PlainTextParser();
-        const found = plainTextParser.parse(plainText);
-        cards = this.mapCardsToNotes(found);
-        deckName = this.getTitleFromHTML(contents) ?? file.name;
+        result = this.parseHTMLFile(contents, file.name);
       } else if (isMarkdownFile(file.name) || isPlainText(file.name)) {
-        const plainTextParser = new PlainTextParser();
-        const items = this.getMarkdownBulletLists(contents);
-        if (!items) {
-          continue;
-        }
-        const found = plainTextParser.parse(items.join('\n'));
-        cards = this.mapCardsToNotes(found);
-        deckName = this.getTitleMarkdown(contents);
+        result = this.parseTextFile(contents, file.name);
       } else if (isCSVFile(file.name)) {
-        const csv = new TextDecoder().decode(file.contents as Uint8Array);
-        deckName = file.name ?? 'Default';
-        cards = getCardsFromCSV(csv) as Note[];
+        result = this.parseCSVFile(file.contents as Uint8Array, file.name);
+      }
+
+      if (!result || result.cards.length === 0) {
+        continue;
+      }
+
+      if (result.clean === false) {
         clean = false;
       }
 
-      if (cards.length > 0) {
-        decks.push(
-          new Deck(
-            deckName,
-            clean ? Deck.CleanCards(cards) : cards, // Do not clean csv files
-            '', // skip cover image
-            '', // skip style
-            get16DigitRandomId(),
-            settings
-          )
-        );
-      }
+      decks.push(
+        new Deck(
+          result.deckName,
+          clean ? Deck.CleanCards(result.cards) : result.cards,
+          '',
+          '',
+          get16DigitRandomId(),
+          settings
+        )
+      );
     }
     return decks;
   }

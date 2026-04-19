@@ -4,16 +4,88 @@ import performConversion from '../lib/storage/jobs/helpers/performConversion';
 import CardOption from '../lib/parser/Settings';
 import BlockHandler from '../services/NotionService/BlockHandler/BlockHandler';
 import CustomExporter from '../lib/parser/exporters/CustomExporter';
-import { BlockObjectResponse } from '@notionhq/client/build/src/api-endpoints';
+import {
+  BlockObjectResponse,
+  PageObjectResponse,
+} from '@notionhq/client/build/src/api-endpoints';
 import Workspace from '../lib/parser/WorkSpace';
 import { blockToStaticMarkup } from '../services/NotionService/helpers/blockToStaticMarkup';
+import {
+  isExpandable,
+  renderBlockPreview,
+  renderBlockSummary,
+} from '../services/NotionService/helpers/renderBlockPreview';
+import {
+  APIErrorCode,
+  APIResponseError,
+  isFullBlock,
+  isFullPage,
+} from '@notionhq/client';
+import { getNotionObjectTitle } from 'get-notion-object-title';
 import NotionService from '../services/NotionService';
 import { getDatabase } from '../data_layer';
 import { getNotionId } from '../services/NotionService/getNotionId';
 import { getOwner } from '../lib/User/getOwner';
-import { APIErrorCode, APIResponseError } from '@notionhq/client';
 import sendErrorResponse from '../lib/sendErrorResponse';
 import { isPaying } from '../lib/isPaying';
+
+const DEFAULT_PREVIEW_PAGE_SIZE = 15;
+const MAX_PREVIEW_PAGE_SIZE = 50;
+
+function clampPageSize(input: unknown): number {
+  const raw = typeof input === 'string' ? input : '';
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_PREVIEW_PAGE_SIZE;
+  }
+  return Math.min(parsed, MAX_PREVIEW_PAGE_SIZE);
+}
+
+interface PreviewBlockPayload {
+  id: string;
+  type: string;
+  hasChildren: boolean;
+  canExpand: boolean;
+  html: string;
+  summaryHtml?: string;
+}
+
+function toPreviewBlock(block: BlockObjectResponse): PreviewBlockPayload {
+  const canExpand = isExpandable(block);
+  return {
+    id: block.id,
+    type: block.type,
+    hasChildren: block.has_children === true,
+    canExpand,
+    html: canExpand ? '' : renderBlockPreview(block),
+    summaryHtml: canExpand ? renderBlockSummary(block) : undefined,
+  };
+}
+
+type NotionAPI = Awaited<ReturnType<NotionService['getNotionAPI']>>;
+
+async function lookupPageMeta(
+  api: NotionAPI,
+  id: string
+): Promise<{ pageTitle: string; pageUrl: string | null } | null> {
+  try {
+    const page = await api.getPage(id);
+    if (!page || !isFullPage(page as PageObjectResponse)) return null;
+    const full = page as PageObjectResponse;
+    return {
+      pageTitle: getNotionObjectTitle(full, { emoji: true }),
+      pageUrl: full.url ?? null,
+    };
+  } catch (err) {
+    if (
+      err instanceof APIResponseError &&
+      err.code === APIErrorCode.ValidationError
+    ) {
+      return null;
+    }
+    throw err;
+  }
+}
 
 class NotionController {
   constructor(private readonly service: NotionService) {}
@@ -21,17 +93,17 @@ class NotionController {
   async connect(req: Request, res: Response) {
     const { code } = req.query;
     if (!code) {
-      return res.redirect('/search');
+      return res.redirect('/notion');
     }
 
     try {
       const authorizationCode = code as string;
       await this.service.connectToNotion(authorizationCode, res.locals.owner);
-      return res.redirect('/search');
+      return res.redirect('/notion');
     } catch (err) {
       console.info('Connect to Notion failed');
       console.error(err);
-      return res.redirect('/search');
+      return res.redirect('/notion');
     }
   }
 
@@ -60,6 +132,8 @@ class NotionController {
           );
           err.message += `You can renew it <a href='${renewalLink}'>here</a>.`;
         }
+        sendErrorResponse(err, res);
+      } else {
         sendErrorResponse(err, res);
       }
     }
@@ -189,18 +263,79 @@ class NotionController {
     } catch (error) {
       console.info('Get database failed');
       console.error(error);
-      res.status(500).send();
+      res.status(500).json({
+        message:
+          'Failed to load the Notion database. It may have been deleted or access was revoked.',
+      });
     }
   }
 
   async queryDatabase(req: Request, res: Response) {
-    const api = await this.service.getNotionAPI(res.locals.owner);
     const { id } = req.params;
     if (!id) {
-      return res.status(400).send();
+      return res.status(400).json({ message: 'Missing database id.' });
     }
-    const results = await api.queryDatabase(id);
-    res.json(results);
+    try {
+      const api = await this.service.getNotionAPI(res.locals.owner);
+      const results = await api.queryDatabase(id);
+      res.json(results);
+    } catch (error) {
+      console.info('Query database failed');
+      console.error(error);
+      sendErrorResponse(error, res);
+    }
+  }
+
+  async previewPage(req: Request, res: Response) {
+    const rawId = req.params.id;
+    if (!rawId) {
+      return res.status(400).json({ message: 'Missing page id.' });
+    }
+    const id = getNotionId(rawId) ?? rawId.replaceAll('-', '');
+
+    const pageSize = clampPageSize(req.query.page_size);
+    const startCursor =
+      typeof req.query.cursor === 'string' && req.query.cursor.length > 0
+        ? req.query.cursor
+        : undefined;
+    const parentIsBlock = req.query.parent === 'block';
+
+    try {
+      const api = await this.service.getNotionAPI(res.locals.owner);
+      const response = await api.listBlocksPage(id, {
+        pageSize,
+        startCursor,
+      });
+
+      const blocks = response.results
+        .filter((block): block is BlockObjectResponse => isFullBlock(block))
+        .map(toPreviewBlock);
+
+      const payload: Record<string, unknown> = {
+        blocks,
+        nextCursor: response.next_cursor,
+        hasMore: response.has_more,
+      };
+
+      if (!startCursor && !parentIsBlock) {
+        const meta = await lookupPageMeta(api, id);
+        if (meta) Object.assign(payload, meta);
+      }
+
+      res.json(payload);
+    } catch (error) {
+      if (
+        error instanceof APIResponseError &&
+        error.code === APIErrorCode.ObjectNotFound
+      ) {
+        return res.status(404).json({
+          message: "We couldn't find that Notion page. It may have been deleted or access was revoked.",
+        });
+      }
+      console.info('Preview page failed');
+      console.error(error);
+      sendErrorResponse(error, res);
+    }
   }
 
   async disconnect(_req: Request, res: Response) {

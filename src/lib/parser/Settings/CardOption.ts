@@ -16,8 +16,6 @@ class CardOption {
 
   readonly isAvocado: boolean;
 
-  readonly isAll: boolean;
-
   readonly fontSize: string;
 
   readonly isTextOnlyBack: boolean;
@@ -75,6 +73,8 @@ class CardOption {
 
   readonly claudeAIFlashcards: boolean;
 
+  readonly shareFilesForDebugging: boolean;
+
   readonly userInstructions?: string;
 
   constructor(input: { [key: string]: string }) {
@@ -87,7 +87,6 @@ class CardOption {
     this.noUnderline = input['no-underline'] === 'true';
     this.isCherry = input.cherry === 'true';
     this.isAvocado = input.avocado === 'true';
-    this.isAll = input.all === 'true';
     this.fontSize = input['font-size'];
     this.isTextOnlyBack = input.paragraph === 'true';
     this.toggleMode = input['toggle-mode'] || 'close_toggle';
@@ -114,6 +113,7 @@ class CardOption {
     this.imageQuizHtmlToAnki = input['image-quiz-html-to-anki'] === 'true';
     this.processPDFs = input['process-pdfs'] !== 'false';
     this.claudeAIFlashcards = input['claude-ai-flashcards'] === 'true';
+    this.shareFilesForDebugging = input['share-files-for-debugging'] === 'true';
     /* Is this really needed? */
     if (this.parentBlockId) {
       this.addNotionLink = true;
@@ -145,7 +145,6 @@ class CardOption {
     return {
       'add-notion-link': 'false',
       'use-notion-id': 'true',
-      all: 'true',
       paragraph: 'false',
       cherry: 'false',
       avocado: 'false',
@@ -162,6 +161,7 @@ class CardOption {
       'image-quiz-html-to-anki': 'false',
       'markdown-nested-bullet-points': 'true',
       'claude-ai-flashcards': 'false',
+      'share-files-for-debugging': 'false',
     };
   }
 }

@@ -58,4 +58,17 @@ describe('getUploadValidationError', () => {
     const error = getUploadValidationError([makeFile({ originalname: 'notion-export.zip', size: 20000 })]);
     expect(error).toBeNull();
   });
+
+  test('returns error when file has no originalname', () => {
+    const error = getUploadValidationError([makeFile({ originalname: undefined as any, size: undefined as any })]);
+    expect(error).not.toBeNull();
+    expect(error!.message).toContain('invalid');
+  });
+
+  test('returns null for .docx file', () => {
+    const error = getUploadValidationError(
+      [makeFile({ originalname: 'exam questions.docx', size: 30264 })]
+    );
+    expect(error).toBeNull();
+  });
 });

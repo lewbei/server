@@ -15,12 +15,6 @@ const supportedOptions = (): CardOptionDetail[] => {
       true
     ),
     new CardOptionDetail(
-      'all',
-      'Use All Toggle Lists',
-      'By default we only check for toggle lists in the first page. Use this option to retreive toggle lists from anywhere in the page.',
-      true
-    ),
-    new CardOptionDetail(
       'paragraph',
       'Use Plain Text for Back',
       'This option will remove formatting and get the text content only.',
@@ -126,6 +120,12 @@ const supportedOptions = (): CardOptionDetail[] => {
       'claude-ai-flashcards',
       'Generate Flashcards with Claude AI',
       'Use Claude Anthropic to generate flashcards from your content. Produces more reliable results for complex documents. This is a premium feature available to subscribers.',
+      false
+    ),
+    new CardOptionDetail(
+      'share-files-for-debugging',
+      'Share Files for Debugging When Conversion Fails',
+      'When a conversion fails, send the uploaded files and error details to the 2anki team so we can reproduce and fix the issue. Off by default to keep your notes private.',
       false
     ),
   ];

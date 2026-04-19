@@ -50,7 +50,8 @@ async function processFile(
   fileContents: Buffer,
   paying: boolean,
   settings: CardOption,
-  workspace: Workspace
+  workspace: Workspace,
+  onProgress: (step: string) => void
 ): Promise<Package[]> {
   const packages: Package[] = [];
   const filename = file.originalname;
@@ -59,13 +60,11 @@ async function processFile(
   // Check if it's a valid single file
   const allowImageQuizHtmlToAnki =
     paying && settings.imageQuizHtmlToAnki && isImageFile(filename);
-  const allowDocxViaClaude =
-    paying && settings.claudeAIFlashcards && isDocxFile(filename);
   const isValidSingleFile =
     isZipContentFileSupported(filename) ||
     isPPTFile(filename) ||
     allowImageQuizHtmlToAnki ||
-    allowDocxViaClaude;
+    isDocxFile(filename);
 
   if (isValidSingleFile) {
     const d = await PrepareDeck({
@@ -74,10 +73,11 @@ async function processFile(
       settings,
       noLimits: paying,
       workspace,
+      onProgress,
     });
 
     if (d) {
-      packages.push(new Package(d.name));
+      packages.push(new Package(d.name, d.cardCount ?? 0));
     }
   }
   // Check if it's a compressed file
@@ -86,7 +86,8 @@ async function processFile(
       fileContents,
       paying,
       settings,
-      workspace
+      workspace,
+      onProgress
     );
     packages.push(...extraPackages);
   }
@@ -94,31 +95,30 @@ async function processFile(
   return packages;
 }
 
-function doGenerationWork(data: GenerationData) {
-  console.log('doGenerationWork');
-  return new Promise(async (resolve) => {
-    console.log('starting generation');
-    const { paying, files, settings, workspace } = data;
-    let packages: Package[] = [];
+async function doGenerationWork(data: GenerationData) {
+  const { paying, files, settings, workspace } = data;
+  let packages: Package[] = [];
 
-    for (const file of files) {
-      const fileContents = getFileContents(file);
-      const filePackages = await processFile(
-        file,
-        fileContents,
-        paying,
-        settings,
-        workspace
-      );
-      packages = packages.concat(filePackages);
-    }
+  const onProgress = (step: string) => {
+    parentPort?.postMessage({ type: 'progress', step });
+  };
 
-    resolve({ packages });
-  });
+  for (const file of files) {
+    const fileContents = getFileContents(file);
+    const filePackages = await processFile(
+      file,
+      fileContents,
+      paying,
+      settings,
+      workspace,
+      onProgress
+    );
+    packages = packages.concat(filePackages);
+  }
+
+  return { type: 'result', packages };
 }
 
 doGenerationWork(workerData.data)
-  .then((result) => {
-    parentPort?.postMessage(result);
-  })
-  .catch(parentPort?.postMessage);
+  .then((result) => parentPort?.postMessage(result))
+  .catch((err) => parentPort?.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) }));

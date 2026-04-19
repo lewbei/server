@@ -35,7 +35,6 @@ describe('SettingsController', () => {
     testDefaultSettings('client', {
       'add-notion-link': 'false',
       'use-notion-id': 'true',
-      all: 'true',
       paragraph: 'false',
       cherry: 'false',
       avocado: 'false',
@@ -54,6 +53,7 @@ describe('SettingsController', () => {
       'vertex-ai-pdf-questions': 'false',
       'disable-indented-bullets': 'false',
       'image-quiz-html-to-anki': 'false',
+      'share-files-for-debugging': 'false',
     });
   });
 
@@ -61,7 +61,6 @@ describe('SettingsController', () => {
     testDefaultSettings('server', {
       'add-notion-link': 'false',
       'use-notion-id': 'true',
-      all: 'true',
       paragraph: 'false',
       cherry: 'false',
       avocado: 'false',
@@ -78,6 +77,7 @@ describe('SettingsController', () => {
       'page-emoji': 'first-emoji',
       'image-quiz-html-to-anki': 'false',
       'markdown-nested-bullet-points': 'true',
+      'share-files-for-debugging': 'false',
     });
   });
 });
